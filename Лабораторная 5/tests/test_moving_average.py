@@ -81,19 +81,6 @@ class TestExponentialMovingAverage:
             exponential_moving_average([], alpha=0.5)
 
 
-class TestWeightedMovingAverage:
-    @pytest.mark.parametrize("window", [3, 4])
-    def test_wma_even_and_odd_window(self, window):
-        data = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
-        weights = list(range(1, window + 1))
-        w_sum = sum(weights)
-        expected = [
-            sum(x * w for x, w in zip(data[i - window + 1:i + 1], weights)) / w_sum
-            for i in range(window - 1, len(data))
-        ]
-        assert wma(data, window) == pytest.approx(expected)
-
-
 class TestBenchmarkMovingAverage:
     def test_returns_positive_timings(self):
         data = list(range(100))

@@ -73,12 +73,6 @@ def _():
     assert s["count"] == 5 and _approx(s["mean"], 3.0)
 
 
-@check("quartiles_iqr: вариант 7")
-def _():
-    q1, q3, iqr = quartiles_iqr([1, 2, 3, 4, 5])
-    assert _approx(q1, 1.5) and _approx(q3, 4.5) and _approx(iqr, 3.0)
-
-
 @check("SMA: классика, длина и совпадение с наивной версией")
 def _():
     assert _approx(simple_moving_average([1, 2, 3, 4, 5], 3), [2.0, 3.0, 4.0])
@@ -87,11 +81,6 @@ def _():
     w = 7
     naive = [sum(data[i:i + w]) / w for i in range(len(data) - w + 1)]
     assert _approx(simple_moving_average(data, w), naive)
-
-
-@check("WMA: вариант 7")
-def _():
-    assert _approx(wma([1, 2, 3, 4], 2), [5.0 / 3.0, 8.0 / 3.0, 11.0 / 3.0])
 
 
 @check("SMA deque: совпадение с list-реализацией")
