@@ -1,21 +1,36 @@
-"""Поиск: один критерий — словарь-индекс, несколько — пересечение множеств."""
+"""Поиск: точные индексы и проход по records для поиска подстроки."""
 
 
 def _intersect(sets):
     result = None
-    for s in sets:
-        result = s if result is None else result & s
-    return result or set()
+    for current in sets:
+        result = current if result is None else result & current
+    return result if result is not None else set()
 
 
 def by_product(reg, value):
     return set(reg.by_product.get(value, ()))
 
 
+def by_destination_exact(reg, value):
+    """Точное совпадение пункта назначения по индексу O(1)."""
+    return set(reg.by_destination.get(value, ()))
+
+
 def by_destination(reg, value):
-    """Поиск по подстроке пункта назначения (расширение 5.2 № 3)."""
-    return {sid for sid, rec in reg.records.items()
-            if value in rec["destination"]}
+    """Поиск подстроки проходом по records: O(n) на запрос."""
+    needle = value.strip()
+    if not needle:
+        return set()
+    return {
+        sid for sid, rec in reg.records.items()
+        if needle in rec["destination"]
+    }
+
+
+def by_destination_substring(reg, value):
+    """Совместимое имя для прежней версии проекта."""
+    return by_destination(reg, value)
 
 
 def by_status(reg, value):
@@ -23,24 +38,22 @@ def by_status(reg, value):
 
 
 def by_date_range(reg, date_from, date_to):
-    ids = set()
-    for sid, rec in reg.records.items():
-        if date_from <= rec["date"] <= date_to:
-            ids.add(sid)
-    return ids
+    return {
+        sid for sid, rec in reg.records.items()
+        if date_from <= rec["date"] <= date_to
+    }
 
 
 def by_volume_range(reg, lo, hi):
-    ids = set()
-    for sid, rec in reg.records.items():
-        if lo <= rec["volume"] <= hi:
-            ids.add(sid)
-    return ids
+    return {
+        sid for sid, rec in reg.records.items()
+        if lo <= rec["volume"] <= hi
+    }
 
 
 def multi(reg, *, product=None, destination=None, status=None,
           date_from=None, date_to=None, volume_lo=None, volume_hi=None):
-    """Составной поиск: каждый критерий даёт множество, итог — их пересечение."""
+    """Составной поиск: каждый непустой критерий даёт множество; итог — пересечение."""
     sets = []
     if product:
         sets.append(by_product(reg, product))

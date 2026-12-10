@@ -15,10 +15,10 @@ _DEFAULTS = {
 
 def _load_dicts():
     if not os.path.exists(DICT_PATH):
-        return {k: set(v) for k, v in _DEFAULTS.items()}
+        return {key: set(values) for key, values in _DEFAULTS.items()}
     with open(DICT_PATH, encoding="utf-8") as fh:
         raw = json.load(fh)
-    return {k: set(v) for k, v in raw.items()}
+    return {key: set(values) for key, values in raw.items()}
 
 
 DICTS = _load_dicts()
@@ -28,44 +28,38 @@ TRANSPORT = DICTS["transports"]
 DATE_FMT = "%Y-%m-%d"
 
 
+def _save_dicts():
+    """Сохраняет все справочники одним способом."""
+    with open(DICT_PATH, "w", encoding="utf-8") as fh:
+        json.dump({key: sorted(values) for key, values in DICTS.items()},
+                  fh, ensure_ascii=False, indent=2)
+
+
 def add_reference(name, value):
-    """Пополнение справочника: значение в множество + сохранение на диск."""
+    """Добавляет значение в существующий справочник и сохраняет JSON."""
     if name not in DICTS:
         raise KeyError(f"нет такого справочника: {name!r}")
     if value in DICTS[name]:
         return False
     DICTS[name].add(value)
-    with open(DICT_PATH, "w", encoding="utf-8") as fh:
-        json.dump({k: sorted(v) for k, v in DICTS.items()},
-                  fh, ensure_ascii=False, indent=2)
+    _save_dicts()
     return True
 
 
-def remove_reference(name, value, reg):
-    """Удаляет значение из справочника, только если на него нет ссылок."""
+def remove_reference(name, value):
+    """Удаляет значение из справочника; ссылки записей проверяет Registry."""
     if name not in DICTS:
         raise KeyError(f"нет такого справочника: {name!r}")
     if value not in DICTS[name]:
         return False
-
-    if name == "products" and reg.by_product.get(value):
-        raise ValueError(f"нельзя удалить {value!r}: значение используется в отгрузках")
-    if name == "statuses" and reg.by_status.get(value):
-        raise ValueError(f"нельзя удалить {value!r}: значение используется в отгрузках")
-    if name == "transports":
-        if any(rec["transport"] == value for rec in reg.records.values()):
-            raise ValueError(f"нельзя удалить {value!r}: значение используется в отгрузках")
-
-    DICTS[name].remove(value)
-    with open(DICT_PATH, "w", encoding="utf-8") as fh:
-        json.dump({k: sorted(v) for k, v in DICTS.items()},
-                  fh, ensure_ascii=False, indent=2)
+    DICTS[name].discard(value)
+    _save_dicts()
     return True
 
 
 def make_shipment(shipment_id, date, product, volume, destination,
                   transport, status):
-    """Создаёт запись-dict и проверяет значения по пополняемым справочникам."""
+    """Создаёт запись-dict и проверяет значения по справочникам."""
     if product not in PRODUCTS:
         raise ValueError(f"нефтепродукт не из справочника: {product!r}")
     if status not in STATUSES:
