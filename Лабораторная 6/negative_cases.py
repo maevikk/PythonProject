@@ -5,122 +5,118 @@
 Запуск: python negative_cases.py
 """
 
-import builtins
 import os
 import tempfile
 
-import models
-from main import cmd_search, cmd_summary, seed
-from models import make_shipment, STATUSES
+from models import DICTS, make_shipment
 from storage import Registry
-from search import by_status
+from search import by_product, by_status
 from sorting import sort_by_keys
+from report import summary
 
 
-def run_menu_search(reg, answers):
-    original_input = builtins.input
-    iterator = iter(answers)
-    builtins.input = lambda _prompt="": next(iterator)
-    try:
-        cmd_search(reg)
-    finally:
-        builtins.input = original_input
-
-
-def case_a_empty_product_index():
-    print("\n" + "=" * 68)
-    print("КЕЙС А. Пустое множество в by_product до добавления отгрузок")
-    print("=" * 68)
-
+def case_a_empty_index():
+    """(а) Пустое множество в индексе при живом значении справочника."""
+    print("\n[КЕЙС А] Пустое множество в индексе")
     with tempfile.TemporaryDirectory() as tmp:
         reg = Registry(os.path.join(tmp, "shipments.json"))
-        seed(reg)  # В демо-реестре нет отгрузки «Керосин ТС-1».
-        product = "Керосин ТС-1"
-
-        # Живое значение справочника при отсутствии носителей в records.
-        models.PRODUCTS.add(product)
-        reg.by_product[product] = set()
-
-        print("Значение есть в PRODUCTS:", product in models.PRODUCTS)
-        print("Носителей продукта в records:",
-              sum(1 for rec in reg.records.values() if rec["product"] == product))
-        print("Индекс by_product:", reg.by_product[product])
-
-        print("\nМеню 4 — поиск по продукту «Керосин ТС-1»:")
-        run_menu_search(reg, [product, "", "", "", "", "", ""])
-
-        print("\nМеню 6 — сводка:")
-        cmd_summary(reg)
-        print("Керосин ТС-1: 0 т — в records нет отгрузок этого продукта.")
-
-        print("Сломанный слой: индекс by_product содержит пустое множество.")
-        print("Минимальный фикс: не трогать индексы вручную; при необходимости "
-              "перестроить их через reg._rebuild_indexes().")
-
-
-def case_b_remove_cancelled_status():
-    print("\n" + "=" * 68)
-    print("КЕЙС Б. Удаление «отменено» из STATUSES при существующей записи")
-    print("=" * 68)
-
-    with tempfile.TemporaryDirectory() as tmp:
-        reg = Registry(os.path.join(tmp, "shipments.json"))
-        rec = make_shipment(
-            reg.next_id(), "2026-11-30", "АИ-92", 500,
-            "НПЗ Омск", "жд", "отменено"
-        )
+        rec = make_shipment(1, "2026-11-20", "АИ-92", 1200,
+                            "НПЗ Омск", "жд", "план")
         reg.add(rec)
 
-        print("Старая запись создана, ID:", rec["id"])
-        print("До удаления статуса:", sorted(by_status(reg, "отменено")))
+        assert "АИ-92" in DICTS["products"]       # справочник жив
+        assert reg.by_product["АИ-92"] == {1}    # до поломки индекс верен
 
-        STATUSES.discard("отменено")
+        # Намеренно воспроизводим ошибку: ключ есть, но множество пустое.
+        reg.by_product["АИ-92"] = set()
+        found = by_product(reg, "АИ-92")
+        broken_summary = summary(reg, found)
+
+        print("Справочник содержит АИ-92:", "АИ-92" in DICTS["products"])
+        print("Поиск по АИ-92:", found)
+        print("Объём по найденным записям:",
+              sum(broken_summary["volume_by_product"].values()), "т")
+        assert found == set()
+        assert sum(broken_summary["volume_by_product"].values()) == 0
+
+        # Минимальное исправление: построить индексы заново из records.
+        reg._rebuild_indexes()
+        fixed = by_product(reg, "АИ-92")
+        print("После reg._rebuild_indexes():", fixed)
+        assert fixed == {1}
+        print("ИТОГ: сломан индекс; записи и справочник были правильными.")
+
+
+def case_b_remove_status_outside_menu():
+    """(б) Удаление статуса напрямую из DICTS в обход меню и проверки ссылок."""
+    print("\n[КЕЙС Б] Удаление статуса напрямую из DICTS")
+    with tempfile.TemporaryDirectory() as tmp:
+        reg = Registry(os.path.join(tmp, "shipments.json"))
+        rec = make_shipment(1, "2026-11-20", "АИ-92", 1200,
+                            "НПЗ Омск", "жд", "отменено")
+        reg.add(rec)
+
+        status = "отменено"
+        assert 1 in by_status(reg, status)
+
+        # Намеренно обходим Registry.remove_reference и меняем только справочник.
+        DICTS["statuses"].discard(status)
         try:
-            print("После удаления статуса старая запись находится:",
-                  sorted(by_status(reg, "отменено")))
+            print("Старая запись всё ещё находится индексом:", by_status(reg, status))
+            assert by_status(reg, status) == {1}
+
+            # Старая запись остаётся в реестре и JSON, но новая уже не проходит проверку.
             try:
-                make_shipment(
-                    reg.next_id(), "2026-12-01", "АИ-92", 600,
-                    "НПЗ Омск", "жд", "отменено"
-                )
+                make_shipment(2, "2026-11-21", "АИ-92", 500,
+                              "НПЗ Омск", "жд", status)
             except ValueError as exc:
                 print("Создание новой записи отклонено:", exc)
             else:
-                print("ОШИБКА: новая запись неожиданно принята")
+                raise AssertionError("Ожидался ValueError для нового значения статуса")
+
+            reloaded = Registry(reg.path)
+            assert reloaded.get(1) is not None
+            assert 1 in reloaded.by_status[status]
+            print("Старая запись после загрузки JSON сохранена:", reloaded.get(1) is not None)
+            print("ИТОГ: сломан слой справочника; индекс и старая запись остались.")
         finally:
-            STATUSES.add("отменено")
-
-        print("Сломанный слой: справочник допустимых значений.")
-        print("Минимальный фикс: вернуть значение через add_reference(" 
-              "'statuses', 'отменено'); существующие записи не менять.")
+            # Восстанавливаем глобальный справочник, чтобы не портить другие тесты.
+            DICTS["statuses"].add(status)
 
 
-def case_c_bad_sort_key():
-    print("\n" + "=" * 68)
-    print("КЕЙС В. Ключ сортировки с пробелом")
-    print("=" * 68)
-
+def case_c_unknown_sort_key():
+    """(в) Неизвестный ключ сортировки: ValueError должен быть до sorted()."""
+    print("\n[КЕЙС В] Неизвестный ключ сортировки")
     with tempfile.TemporaryDirectory() as tmp:
         reg = Registry(os.path.join(tmp, "shipments.json"))
-        seed(reg)
-        snapshot = dict(reg.records)
+        reg.add(make_shipment(1, "2026-11-20", "АИ-92", 1200,
+                              "НПЗ Омск", "жд", "план"))
+        before = dict(reg.records)
         try:
             sort_by_keys(reg, reg.all_ids(), "product ")
         except ValueError as exc:
-            print("Ошибка до начала сортировки:", exc)
+            print("Получена ожидаемая ошибка:", exc)
         else:
-            print("ОШИБКА: некорректный ключ неожиданно принят")
-        print("Реестр после ошибки не изменился:", reg.records == snapshot)
-
-    print("Сломанный слой: контракт функции сортировки — недопустимый ключ.")
-    print("Минимальный фикс: исправить имя ключа; ранний отказ оставляем.")
-
-
-def main():
-    case_a_empty_product_index()
-    case_b_remove_cancelled_status()
-    case_c_bad_sort_key()
+            raise AssertionError("Ожидался ValueError для ключа 'product '")
+        assert reg.records == before
+        print("Реестр не изменился:", reg.records == before)
+        print("ИТОГ: это корректный ранний отказ; исправлять данные не нужно.")
 
 
 if __name__ == "__main__":
-    main()
+    cases = (
+        ("кейс А — пустой индекс", case_a_empty_index),
+        ("кейс Б — удаление статуса в обход меню", case_b_remove_status_outside_menu),
+        ("кейс В — неизвестный ключ сортировки", case_c_unknown_sort_key),
+    )
+    passed = 0
+    for name, run_case in cases:
+        try:
+            run_case()
+            passed += 1
+            print(f"ПРОЙДЕН: {name}")
+        except Exception as exc:
+            print(f"НЕ ПРОЙДЕН: {name} — {type(exc).__name__}: {exc}")
+    print(f"\nОтрицательные кейсы: пройдено {passed} из {len(cases)}")
+    if passed != len(cases):
+        raise SystemExit(1)

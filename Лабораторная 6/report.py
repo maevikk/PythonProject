@@ -1,4 +1,5 @@
-"""Реестр (таблица), сводка по отгрузкам и экспорт сводки."""
+"""Реестр (таблица) и сводка по отгрузкам."""
+
 from collections import defaultdict
 import json
 import os
@@ -8,24 +9,21 @@ def table(reg, ids, widths=(6, 12, 22, 10, 26, 9, 12)):
     head = ["ID", "Дата", "Продукт", "т", "Пункт назначения", "Трансп.", "Статус"]
     lines = [" | ".join(h.ljust(w) for h, w in zip(head, widths))]
     for sid in ids:
-        rec = reg.records[sid]
-        row = [str(rec[field]) for field in
-               ("id", "date", "product", "volume", "destination", "transport", "status")]
-        lines.append(" | ".join(value.ljust(width)[:width]
-                                 for value, width in zip(row, widths)))
+        r = reg.records[sid]
+        row = [str(r[f]) for f in ("id", "date", "product", "volume", "destination", "transport", "status")]
+        lines.append(" | ".join(v.ljust(w)[:w] for v, w in zip(row, widths)))
     return "\n".join(lines)
 
 
 def summary(reg, ids):
-    """Группирует выбранные записи непосредственно из records (листинг 5)."""
     by_product = defaultdict(float)
     by_status = defaultdict(float)
     destinations = set()
     for sid in ids:
-        rec = reg.records[sid]
-        by_product[rec["product"]] += rec["volume"]
-        by_status[rec["status"]] += rec["volume"]
-        destinations.add(rec["destination"])
+        r = reg.records[sid]
+        by_product[r["product"]] += r["volume"]
+        by_status[r["status"]] += r["volume"]
+        destinations.add(r["destination"])
     return {
         "volume_by_product": dict(by_product),
         "volume_by_status": dict(by_status),
@@ -35,7 +33,8 @@ def summary(reg, ids):
 
 
 def export_summary(reg, ids, path=None):
-    """Экспортирует summary.json; пустой реестр не создаёт файл."""
+    # Меню 0 (5.2 №4). Пустой реестр -> False ДО открытия файла:
+    # пустой файл-огрызок не создаётся.
     if not ids:
         return False
     if path is None:
